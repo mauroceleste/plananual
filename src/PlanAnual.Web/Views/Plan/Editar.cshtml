@@ -182,6 +182,10 @@
                         {
                             <div class="form-text">@Url.Icono("download") <a asp-action="PlanillaModelo" asp-route-id="@p.Id" asp-route-tipo="@modelo">Descargar la planilla modelo</a> (Excel) para completarla y adjuntarla acá.</div>
                         }
+                        @if (PlanillasModelo.GuiaDe(t.Codigo) is { } guia)
+                        {
+                            <div class="form-text">@Url.Icono("file") <a href="@Url.Content("~/" + guia)" target="_blank" rel="noopener">Descargar la guía y el modelo base del flujograma</a> (PDF): qué debe contener el diagrama y ejemplos gráficos.</div>
+                        }
                         @foreach (var a in subidos)
                         {
                             <div class="anexos__archivo">
