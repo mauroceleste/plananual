@@ -12,6 +12,18 @@ public static class PlanillasModelo
     public const string Instalaciones = "instalaciones", Paradas = "paradas", Bloque4 = "bloque4";
     const int FilasLibres = 30;
 
+    /// <summary>
+    /// Tipos de instalación de la hoja Instalaciones. Cubren lo que pide la guía del flujograma (captación, tratamiento de petróleo, gas y agua, ductos propios y de terceros,
+    /// entrega por camión). La lista avisa pero no bloquea: si hay una instalación que no entra, se puede escribir igual (o elegir «Otra»).
+    /// </summary>
+    public static readonly string[] TiposDeInstalacion =
+    [
+        "Batería o captación", "Planta de tratamiento de petróleo", "Planta de tratamiento de gas", "Planta de tratamiento o inyección de agua",
+        "Planta de compresión", "Estación de bombeo", "Almacenamiento (tanques)", "Ducto propio", "Ducto de terceros",
+        "Punto de medición fiscal", "Carga de camiones", "Otra",
+    ];
+    const int MaxListaEnCelda = 250;   // Excel descarta una lista escrita a mano de más de 255 caracteres: las largas van en una hoja oculta
+
     public static bool Existe(string? codigo) => codigo is Instalaciones or Paradas or Bloque4;
 
     /// <summary>Código de planilla que corresponde a un tipo de anexo (null si ese anexo no tiene planilla modelo).</summary>
@@ -44,7 +56,7 @@ public static class PlanillasModelo
                 Hoja(wb, "Instalaciones", $"Bloque 2 · Instalaciones y transporte de hidrocarburos · {area}", razonSocial, anio,
                     "Una fila por instalación. El flujograma (el esquema) se adjunta aparte, en el mismo punto del sistema. Petróleo (crudo, condensado y gasolina) y gas (gas, GLP).",
                     [
-                        new("Instalación", 30), new("Tipo", 24, ["Planta de tratamiento", "Almacenamiento", "Ducto de transporte", "Punto de medición fiscal", "Otra"]),
+                        new("Instalación", 30), new("Tipo", 30, TiposDeInstalacion, Aviso: true),
                         new("Ubicación", 28), new("Insumo para su funcionamiento y cantidad nominal (gas, electricidad, fuel oil, etc.)", 34),
                         new("Capacidad de tratamiento de petróleo (m³/d)", 22, Decimal: true),
                         new("Capacidad de tratamiento de gas (MMm³/d)", 22, Decimal: true), new("Capacidad de almacenamiento (m³)", 20, Decimal: true),
@@ -85,7 +97,17 @@ public static class PlanillasModelo
         return ms.ToArray();
     }
 
-    sealed record Col(string Titulo, double Ancho, string[]? Lista = null, bool Decimal = false, bool Fecha = false, bool Calculada = false);
+    sealed record Col(string Titulo, double Ancho, string[]? Lista = null, bool Decimal = false, bool Fecha = false, bool Calculada = false, bool Aviso = false);
+
+    /// <summary>Guarda una lista en la hoja oculta «Listas» (una columna por lista) y devuelve su rango, para validaciones que no entran en 255 caracteres.</summary>
+    static IXLRange ListaEnHojaOculta(XLWorkbook wb, string[] valores)
+    {
+        var hoja = wb.Worksheets.TryGetWorksheet("Listas", out var existente) ? existente : wb.AddWorksheet("Listas");
+        hoja.Visibility = XLWorksheetVisibility.Hidden;
+        var col = hoja.LastColumnUsed()?.ColumnNumber() + 1 ?? 1;
+        for (var i = 0; i < valores.Length; i++) hoja.Cell(i + 1, col).Value = valores[i];
+        return hoja.Range(1, col, valores.Length, col);
+    }
 
     static void Hoja(XLWorkbook wb, string nombre, string titulo, string razon, int anio, string ayuda, Col[] cols)
     {
@@ -111,7 +133,18 @@ public static class PlanillasModelo
             var datos = ws.Range(primera, n, primera + FilasLibres - 1, n);
             datos.Style.Border.SetInsideBorder(XLBorderStyleValues.Thin).Border.SetOutsideBorder(XLBorderStyleValues.Thin);
             datos.Style.Border.SetInsideBorderColor(XLColor.LightGray).Border.SetOutsideBorderColor(XLColor.LightGray);
-            if (c.Lista is not null) datos.CreateDataValidation().List("\"" + string.Join(",", c.Lista) + "\"", true);   // una lista escrita a mano va entre comillas
+            if (c.Lista is not null)
+            {
+                var dvl = datos.CreateDataValidation();
+                var escrita = string.Join(",", c.Lista);
+                if (escrita.Length <= MaxListaEnCelda) dvl.List("\"" + escrita + "\"", true);   // una lista escrita a mano va entre comillas
+                else dvl.List(ListaEnHojaOculta(wb, c.Lista), true);
+                if (c.Aviso)
+                {
+                    dvl.ErrorStyle = XLErrorStyle.Warning;
+                    dvl.ErrorTitle = "Valor fuera de la lista"; dvl.ErrorMessage = "Ese valor no está en la lista. Podés dejarlo igual o elegir «Otra».";
+                }
+            }
             if (c.Decimal)
             {
                 datos.Style.NumberFormat.Format = "#,##0.00";

@@ -65,6 +65,23 @@ public class PlanillasModeloTests
     }
 
     [Fact]
+    public void Tipo_de_instalacion_ofrece_los_doce_tipos_desde_una_hoja_oculta_y_solo_avisa_si_no_esta()
+    {
+        Assert.Equal(12, PlanillasModelo.TiposDeInstalacion.Length);
+        Assert.Contains("Otra", PlanillasModelo.TiposDeInstalacion);
+        Assert.True(string.Join(",", PlanillasModelo.TiposDeInstalacion).Length > 255);   // por eso va en una hoja aparte
+        using var wb = Abrir(PlanillasModelo.Instalaciones);
+        var listas = wb.Worksheet("Listas");
+        Assert.Equal(ClosedXML.Excel.XLWorksheetVisibility.Hidden, listas.Visibility);
+        Assert.Equal(PlanillasModelo.TiposDeInstalacion, Enumerable.Range(1, 12).Select(f => listas.Cell(f, 1).GetString()).ToArray());
+        var dv = wb.Worksheet("Instalaciones").Cell(6, 2).GetDataValidation();
+        Assert.Equal(ClosedXML.Excel.XLAllowedValues.List, dv.AllowedValues);
+        Assert.Equal(ClosedXML.Excel.XLErrorStyle.Warning, dv.ErrorStyle);
+        Assert.Contains("Listas", dv.MinValue);
+        Assert.True(wb.Worksheet("Instalaciones").Cell(35, 2).HasDataValidation);
+    }
+
+    [Fact]
     public void El_flujograma_tiene_su_guia_en_pdf_y_el_archivo_esta_en_el_sitio()
     {
         var ruta = PlanillasModelo.GuiaDe("flujograma");
@@ -100,6 +117,7 @@ public class PlanillasModeloValidacionesTests
         using var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(PlanillasModelo.Generar(codigo, 2027, "Alfa", "Área")));
         var listas = wb.Worksheets.SelectMany(w => w.DataValidations).Where(v => v.AllowedValues == ClosedXML.Excel.XLAllowedValues.List).ToList();
         Assert.NotEmpty(listas);
-        Assert.All(listas, v => Assert.True(v.MinValue.StartsWith('"') && v.MinValue.EndsWith('"'), v.MinValue));
+        // o va entre comillas y corta (≤ 255 caracteres), o apunta a un rango de la hoja oculta «Listas»
+        Assert.All(listas, v => Assert.True((v.MinValue.StartsWith('"') && v.MinValue.EndsWith('"') && v.MinValue.Length <= 257) || v.MinValue.Contains("Listas"), v.MinValue));
     }
 }
