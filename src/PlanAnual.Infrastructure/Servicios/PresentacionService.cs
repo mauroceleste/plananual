@@ -459,7 +459,16 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
         var ciclo = await CicloAbiertoAsync() ?? throw new OperacionInvalida("No hay una convocatoria abierta.");
         // Si Legajo de Áreas informa el vencimiento, cada área trae solo los años que le corresponden (en vez de 25 para todas).
         var venc = vencimientos is null ? new Dictionary<int, VencimientoArea>() : (await vencimientos.DeAsync(bloques)).ToDictionary(x => x.Key, x => x.Value);
-        var areas = bloques.OrderBy(b => b.Nombre).Select(b => new AreaPlantilla(b.IdBloque, b.Nombre, venc.TryGetValue(b.IdBloque, out var v) && !v.Vencido ? AnioHastaPara(ciclo, v) : null)).ToList();
+        // El Excel tiene que coincidir con lo que muestra el sistema: si el área ya tiene su rango (elegido o calculado), se usa ese.
+        // Un contrato vencido no recorta ni estira: parte de los 5 años de siempre. Sin dato de Legajo, quedan los 25 años de siempre.
+        var cuitsRango = bloques.Select(b => b.Cuit).Distinct().ToList();
+        var rangoPropio = (await db.Presentaciones.AsNoTracking().Where(p => p.CicloId == ciclo.Id && cuitsRango.Contains(p.Cuit))
+                .Select(p => new { p.IdBloque, p.Version, p.AnioHasta }).ToListAsync())
+            .GroupBy(x => x.IdBloque).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Version).First().AnioHasta);
+        int? HastaDe(BloqueInfo b) =>
+            !venc.TryGetValue(b.IdBloque, out var v) ? null
+            : rangoPropio.TryGetValue(b.IdBloque, out var propio) ? propio : AnioHastaPara(ciclo, v);
+        var areas = bloques.OrderBy(b => b.Nombre).Select(b => new AreaPlantilla(b.IdBloque, b.Nombre, HastaDe(b))).ToList();
 
         Dictionary<int, Presentacion>? cargadas = null;
         if (conLoCargado)

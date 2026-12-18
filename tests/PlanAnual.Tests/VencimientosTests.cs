@@ -247,7 +247,13 @@ public sealed class VencimientosServicioTests : IDisposable
         var ws = wb.Worksheet("Plan");
         int Filas(int id) => ws.RowsUsed().Count(r => r.Cell(2).TryGetValue<int>(out var v) && v == id);
         Assert.Equal(2 * (12 + 2), Filas(10));          // 2027 mes a mes + 2028 y 2029; por los dos tipos de actividad
-        Assert.Equal(2 * (12 + 25), Filas(11));         // contrato vencido o sin dato: los 25 años de siempre (no se recorta)
+        Assert.Equal(2 * (12 + 4), Filas(11));          // contrato vencido: los 5 años de siempre (2027–2031), igual que el sistema
+
+        // Beta, con contrato vencido, ya tiene su rango elegido a mano (2027–2040): la planilla lo respeta, no vuelve a 2031 ni salta a 25 años.
+        var pb = await servicio.IniciarAsync(Admin, Beta, TipoPlan.Convencional);
+        await servicio.CambiarRangoAsync(pb.Id, Admin, 2027, 2040);
+        using (var wbB = new XLWorkbook(new MemoryStream(await servicio.PlantillaAsync(Admin, [Beta]))))
+            Assert.Equal(2 * (12 + 13), wbB.Worksheet("Plan").RowsUsed().Count(r => r.Cell(2).TryGetValue<int>(out var v) && v == 11));
 
         // Alfa ya tiene cargado un plan hasta 2033: la planilla "con lo cargado" no lo recorta aunque el contrato venza antes.
         var p = await servicio.IniciarAsync(Admin, Alfa, TipoPlan.Convencional);
