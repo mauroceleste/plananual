@@ -86,7 +86,7 @@
             }
             @if (paso.Indice == 0 && p.VencimientoConcesion is { } venc)
             {
-                <p class="form-text mb-2">@Url.Icono("calendar") Vencimiento de la concesión (según Legajo de Áreas): <strong>@Formato.Fecha(venc)</strong>@(venc < DateOnly.FromDateTime(DateTime.Today) ? " · el contrato figura vencido: si está en trámite de prórroga, cargá los años que correspondan." : "")@(p.AnioHasta > venc.Year ? " · La planilla llega más allá de ese año: confirmá que corresponde." : "")</p>
+                <p class="form-text mb-2">@Url.Icono("calendar") Vencimiento de la concesión (según Legajo de Áreas): <strong>@Formato.Fecha(venc)</strong>@(venc < DateOnly.FromDateTime(DateTime.Today) ? " · el contrato figura vencido: si está en trámite de renovación, cargá los años que correspondan." : "")@(p.AnioHasta > venc.Year ? " · La planilla llega más allá de ese año: confirmá que corresponde." : "")</p>
             }
 
             <p class="form-text mb-2">

@@ -190,11 +190,13 @@ public sealed class VencimientosServicioTests : IDisposable
     }
 
     [Theory]
-    [InlineData(2020, 2027)]     // contrato vencido antes de la convocatoria: solo el primer año
-    [InlineData(2027, 2027)]     // vence el mismo año: solo el primer año
-    [InlineData(2099, 2067)]     // fecha absurda: tope de 40 años
-    public void El_ultimo_ano_nunca_queda_antes_de_la_convocatoria_ni_pasa_de_cuarenta_anios(int anioVence, int esperado) =>
-        Assert.Equal(esperado, PresentacionService.AnioHastaPara(new Ciclo { Anio = 2027 }, Vence(anioVence, vencido: anioVence < 2027)));
+    [InlineData(2027, false, 2027)]    // vence el mismo año de la convocatoria: solo el primer año
+    [InlineData(2031, false, 2031)]    // vigente: hasta el año del vencimiento
+    [InlineData(2099, false, 2067)]    // fecha absurda: tope de 40 años
+    [InlineData(2020, true, 2031)]     // contrato vencido (puede estar en renovación): no se recorta, quedan los 5 años de siempre
+    [InlineData(2026, true, 2031)]
+    public void El_ultimo_ano_sigue_al_vencimiento_vigente_y_no_recorta_los_contratos_ya_vencidos(int anioVence, bool vencido, int esperado) =>
+        Assert.Equal(esperado, PresentacionService.AnioHastaPara(new Ciclo { Anio = 2027 }, Vence(anioVence, vencido)));
 
     [Fact]
     public async Task Un_borrador_empezado_sin_la_api_recibe_el_vencimiento_despues_sin_tocar_el_rango_elegido()
@@ -212,13 +214,13 @@ public sealed class VencimientosServicioTests : IDisposable
     [Fact]
     public async Task La_planilla_Excel_trae_solo_los_anios_de_cada_area_y_no_recorta_lo_ya_cargado()
     {
-        var servicio = Servicio(b => b.IdBloque == 10 ? Vence(2029) : null);   // Alfa vence en 2029; Beta no se sabe
+        var servicio = Servicio(b => b.IdBloque == 10 ? Vence(2029) : b.IdBloque == 11 ? Vence(2024, vencido: true) : null);   // Alfa vence en 2029; Beta tiene el contrato vencido
         var excel = await servicio.PlantillaAsync(Admin, [Alfa, Beta]);
         using var wb = new XLWorkbook(new MemoryStream(excel));
         var ws = wb.Worksheet("Plan");
         int Filas(int id) => ws.RowsUsed().Count(r => r.Cell(2).TryGetValue<int>(out var v) && v == id);
         Assert.Equal(2 * (12 + 2), Filas(10));          // 2027 mes a mes + 2028 y 2029; por los dos tipos de actividad
-        Assert.Equal(2 * (12 + 25), Filas(11));         // sin vencimiento: los 25 años de siempre
+        Assert.Equal(2 * (12 + 25), Filas(11));         // contrato vencido o sin dato: los 25 años de siempre (no se recorta)
 
         // Alfa ya tiene cargado un plan hasta 2033: la planilla "con lo cargado" no lo recorta aunque el contrato venza antes.
         var p = await servicio.IniciarAsync(Admin, Alfa, TipoPlan.Convencional);

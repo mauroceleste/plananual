@@ -102,9 +102,9 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
 
     /// <summary>
     /// Último año del plan de un área: el del vencimiento de su concesión (como mínimo el año de la convocatoria y como máximo 40 años después, para no aceptar fechas absurdas).
-    /// Sin dato, los 5 años de siempre.
+    /// Sin dato, o con el contrato ya vencido (puede estar en renovación y la empresa sigue operando), los 5 años de siempre: el vencimiento solo recorta cuando hay un contrato vigente.
     /// </summary>
-    public static int AnioHastaPara(Ciclo ciclo, VencimientoArea? v) => v is null ? ciclo.Anio + 4 : Math.Clamp(v.Fecha.Year, ciclo.Anio, ciclo.Anio + 40);
+    public static int AnioHastaPara(Ciclo ciclo, VencimientoArea? v) => v is null or { Vencido: true } ? ciclo.Anio + 4 : Math.Clamp(v.Fecha.Year, ciclo.Anio, ciclo.Anio + 40);
 
     /// <summary>
     /// Completa el vencimiento de una presentación en borrador que se empezó antes de tener la API (o cuando no respondía). No cambia el rango de años que la
@@ -439,7 +439,7 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
         var ciclo = await CicloAbiertoAsync() ?? throw new OperacionInvalida("No hay una convocatoria abierta.");
         // Si Legajo de Áreas informa el vencimiento, cada área trae solo los años que le corresponden (en vez de 25 para todas).
         var venc = vencimientos is null ? new Dictionary<int, VencimientoArea>() : (await vencimientos.DeAsync(bloques)).ToDictionary(x => x.Key, x => x.Value);
-        var areas = bloques.OrderBy(b => b.Nombre).Select(b => new AreaPlantilla(b.IdBloque, b.Nombre, venc.TryGetValue(b.IdBloque, out var v) ? AnioHastaPara(ciclo, v) : null)).ToList();
+        var areas = bloques.OrderBy(b => b.Nombre).Select(b => new AreaPlantilla(b.IdBloque, b.Nombre, venc.TryGetValue(b.IdBloque, out var v) && !v.Vencido ? AnioHastaPara(ciclo, v) : null)).ToList();
 
         Dictionary<int, Presentacion>? cargadas = null;
         if (conLoCargado)
