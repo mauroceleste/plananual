@@ -7,6 +7,7 @@ using PlanAnual.Domain.Entities;
 using PlanAnual.Infrastructure.Data;
 using PlanAnual.Infrastructure.Legajos;
 using PlanAnual.Infrastructure.Mail;
+using PlanAnual.Infrastructure.Vencimientos;
 
 namespace PlanAnual.Infrastructure.Servicios;
 
@@ -28,7 +29,7 @@ public sealed record CeldaDto(int Anio, string Campo, decimal? Valor, int Mes = 
 
 public sealed class OperacionInvalida(string mensaje) : Exception(mensaje);
 
-public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail, IConfigurationLike cfg)
+public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail, IConfigurationLike cfg, IVencimientosProvider? vencimientos = null)
 {
     public Task<Ciclo?> CicloAbiertoAsync() =>
         db.Ciclos.Where(c => c.Abierto).OrderByDescending(c => c.Anio).FirstOrDefaultAsync();
@@ -82,18 +83,42 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
         if (existente is not null) throw new OperacionInvalida("Esta área ya fue enviada. Usá \"Rectificar\" para presentar una nueva versión.");
 
         var ahora = DateTime.Now;
+        var venc = vencimientos is null ? null : await vencimientos.DeAsync(bloque);   // si la API no responde, sigue con el rango de siempre
         var p = new Presentacion
         {
             CicloId = ciclo.Id, Cuit = bloque.Cuit, RazonSocial = bloque.RazonSocial, IdBloque = bloque.IdBloque,
             NombreArea = bloque.NombreArea, NombreBloque = bloque.NombreBloque, TipoPlan = tipo,
-            AnioDesde = ciclo.Anio, AnioHasta = ciclo.Anio + 4, Version = 1, Estado = EstadoPresentacion.Borrador,
+            AnioDesde = ciclo.Anio, AnioHasta = AnioHastaPara(ciclo, venc), VencimientoConcesion = venc?.Fecha,
+            Version = 1, Estado = EstadoPresentacion.Borrador,
             UsuarioId = u.Id, UsuarioNombre = u.Nombre, UsuarioEmail = u.Email, CreadaEn = ahora, ModificadaEn = ahora
         };
         Registrar(p, u, "Área", null, "Se inició la carga");
+        if (venc is not null) Registrar(p, u, "Vencimiento de la concesión", null, venc.Fecha.ToString("dd/MM/yyyy") + (venc.Vencido ? " (contrato vencido)" : "") + (venc.Aproximado ? " (aproximado)" : ""));
         RegistrarAsistencia(p, u);
         db.Presentaciones.Add(p);
         await db.SaveChangesAsync();
         return p;
+    }
+
+    /// <summary>
+    /// Último año del plan de un área: el del vencimiento de su concesión (como mínimo el año de la convocatoria y como máximo 40 años después, para no aceptar fechas absurdas).
+    /// Sin dato, los 5 años de siempre.
+    /// </summary>
+    public static int AnioHastaPara(Ciclo ciclo, VencimientoArea? v) => v is null ? ciclo.Anio + 4 : Math.Clamp(v.Fecha.Year, ciclo.Anio, ciclo.Anio + 40);
+
+    /// <summary>
+    /// Completa el vencimiento de una presentación en borrador que se empezó antes de tener la API (o cuando no respondía). No cambia el rango de años que la
+    /// empresa ya eligió; solo guarda el dato para mostrarlo. Devuelve la fecha (la que ya tenía o la nueva), o null si no se pudo saber.
+    /// </summary>
+    public async Task<DateOnly?> CompletarVencimientoAsync(Presentacion p)
+    {
+        if (p.VencimientoConcesion is { } ya) return ya;
+        if (vencimientos is null || p.Estado != EstadoPresentacion.Borrador) return null;
+        var venc = await vencimientos.DeAsync(new BloqueInfo(p.IdBloque, p.NombreArea, p.NombreBloque, p.Cuit, p.RazonSocial, null));
+        if (venc is null) return null;
+        await db.Presentaciones.Where(x => x.Id == p.Id && x.VencimientoConcesion == null).ExecuteUpdateAsync(x => x.SetProperty(y => y.VencimientoConcesion, venc.Fecha));
+        p.VencimientoConcesion = venc.Fecha;
+        return venc.Fecha;
     }
 
     /// <summary>Número de expediente de GDE de un área. Solo Administración; vale en cualquier estado (no es parte del plan) y vacío lo borra.</summary>
@@ -167,7 +192,7 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
         {
             CicloId = origen.CicloId, Cuit = origen.Cuit, RazonSocial = origen.RazonSocial, IdBloque = origen.IdBloque,
             NombreArea = origen.NombreArea, NombreBloque = origen.NombreBloque, TipoPlan = origen.TipoPlan,
-            AnioDesde = origen.AnioDesde, AnioHasta = origen.AnioHasta, Version = origen.Version + 1,
+            AnioDesde = origen.AnioDesde, AnioHasta = origen.AnioHasta, VencimientoConcesion = origen.VencimientoConcesion, Version = origen.Version + 1,
             Estado = EstadoPresentacion.Borrador, UsuarioId = u.Id, UsuarioNombre = u.Nombre, UsuarioEmail = u.Email,
             CreadaEn = ahora, ModificadaEn = ahora,
             ConflictosSuperficiarios = origen.ConflictosSuperficiarios, EquiposContratosFirmes = origen.EquiposContratosFirmes,
@@ -412,7 +437,9 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
         if (bloques.Count == 0) throw new OperacionInvalida("No hay áreas para armar la planilla.");
         if (bloques.Any(b => !u.PuedeEditar(b.Cuit))) throw new UnauthorizedAccessException();
         var ciclo = await CicloAbiertoAsync() ?? throw new OperacionInvalida("No hay una convocatoria abierta.");
-        var areas = bloques.OrderBy(b => b.Nombre).Select(b => new AreaPlantilla(b.IdBloque, b.Nombre)).ToList();
+        // Si Legajo de Áreas informa el vencimiento, cada área trae solo los años que le corresponden (en vez de 25 para todas).
+        var venc = vencimientos is null ? new Dictionary<int, VencimientoArea>() : (await vencimientos.DeAsync(bloques)).ToDictionary(x => x.Key, x => x.Value);
+        var areas = bloques.OrderBy(b => b.Nombre).Select(b => new AreaPlantilla(b.IdBloque, b.Nombre, venc.TryGetValue(b.IdBloque, out var v) ? AnioHastaPara(ciclo, v) : null)).ToList();
 
         Dictionary<int, Presentacion>? cargadas = null;
         if (conLoCargado)

@@ -28,6 +28,7 @@ Los valores van en `appsettings.json` del sitio o, mejor, en **variables de ento
 | `Acceso:UsersAccessUrl` | Servicio de usuarios | `http://10.1.117.56/WSUserAccessV2/WebServiceAcces.asmx` |
 | `Acceso:PortalUrl` | A dónde vuelve quien no tiene sesión | `https://hidrocarburos.energianeuquen.gob.ar/usersaccess/` |
 | `Legajos:Url` | Servicio de áreas y operadoras | `http://10.1.117.66/WSLegajosCustom/LegajosWS.asmx` |
+| `Vencimientos:BaseUrl` / `Vencimientos:ApiKey` | API de vencimientos de contratos de Legajo de Áreas: trae el vencimiento de la concesión de cada área al empezar la carga (el plan llega hasta ese año y la planilla Excel trae solo esos años). Sin clave el sistema sigue como siempre, con el rango de años manual. La clave va solo en el servidor (variable `Vencimientos__ApiKey` o `appsettings.json`) | `https://hidrocarburos.energianeuquen.gob.ar/legajosareas/` / *(la clave que define Legajo de Áreas en `Api:ApiKey`)* |
 | `PathBase` | Prefijo detrás del proxy | `/plananual` |
 | `PublicOrigin` | Origen público para los links de los mails | `https://hidrocarburos.energianeuquen.gob.ar` |
 | `DataProtection:Carpeta` | Carpeta de las claves de la cookie de sesión | Una carpeta fija con escritura para el sitio (si no, cada reinicio cierra todas las sesiones) |

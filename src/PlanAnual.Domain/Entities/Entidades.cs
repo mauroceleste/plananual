@@ -75,6 +75,8 @@ public class Presentacion
     public string? EquiposCostos { get; set; }
     /// <summary>Número de expediente de GDE, lo carga la Subsecretaría (dato interno: no lo ve la empresa).</summary>
     public string? ExpedienteGde { get; set; }
+    /// <summary>Vencimiento del contrato (la concesión) del área según Legajo de Áreas, al empezar la carga. Es la guía del último año del plan; null si el dato no estaba disponible.</summary>
+    public DateOnly? VencimientoConcesion { get; set; }
 
     public List<PlanValor> Valores { get; set; } = new();
     public List<Anexo> Anexos { get; set; } = new();

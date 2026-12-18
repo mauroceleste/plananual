@@ -84,6 +84,10 @@
                     <span class="form-text">Cargá hasta el vencimiento de la concesión. Si achicás el rango se descartan los años que queden afuera.</span>
                 </form>
             }
+            @if (paso.Indice == 0 && p.VencimientoConcesion is { } venc)
+            {
+                <p class="form-text mb-2">@Url.Icono("calendar") Vencimiento de la concesión (según Legajo de Áreas): <strong>@Formato.Fecha(venc)</strong>@(venc < DateOnly.FromDateTime(DateTime.Today) ? " · el contrato figura vencido: si está en trámite de prórroga, cargá los años que correspondan." : "")@(p.AnioHasta > venc.Year ? " · La planilla llega más allá de ese año: confirmá que corresponde." : "")</p>
+            }
 
             <p class="form-text mb-2">
                 Usá coma para los decimales (ej. 12,5). Podés pegar un bloque copiado desde Excel: se completa a partir de la celda donde estés parado.

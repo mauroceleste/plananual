@@ -6,7 +6,8 @@ using PlanAnual.Domain.Entities;
 
 namespace PlanAnual.Infrastructure.Servicios;
 
-public sealed record AreaPlantilla(int IdBloque, string Nombre);
+/// <param name="AnioHasta">Último año que se ofrece para el área (el del vencimiento de su concesión); null = los 25 años de siempre.</param>
+public sealed record AreaPlantilla(int IdBloque, string Nombre, int? AnioHasta = null);
 
 public sealed record ErrorImportacion(string Hoja, int? Fila, string? Columna, string Mensaje);
 
@@ -97,7 +98,7 @@ public static class PlanillaExcel
             "3. En la PRIMERA fila de cada bloque (enero) elegí en «¿Tiene actividad?» Sí o No. Si tenés actividad de ese tipo, elegí Sí y completá el bloque. Si no la tenés, elegí No, no completes nada más de ese bloque y el sistema lo carga en 0.",
             "4. En los bloques con Sí, completá las celdas en blanco. NO puede quedar ninguna celda vacía: si no hay actividad o valor, ingresá 0.",
             "5. La hoja está protegida: solo se pueden completar las celdas de carga. Los encabezados, el área, el año, el mes, el tipo y las celdas grises (que se calculan solas o no corresponden) están bloqueados.",
-            $"6. Completá los años hasta el último de la concesión. La planilla trae hasta {ciclo.Anio + AniosAnualesPorDefecto}: las filas de los años que no uses dejalas totalmente en blanco y no se importan. Los años tienen que ser consecutivos.",
+            $"6. Completá los años hasta el último de la concesión. Cada área trae los años hasta el vencimiento de su contrato (si no se conoce, hasta {ciclo.Anio + AniosAnualesPorDefecto}): las filas de los años que no uses dejalas totalmente en blanco y no se importan. Los años tienen que ser consecutivos.",
             "7. Decimales con coma (por ejemplo 12,5). No uses letras, signos ni unidades dentro de las celdas.",
             "8. Guardá el archivo como .xlsx y subilo en Mis áreas → Importar planilla. Si hay errores, el sistema te dice en qué fila y columna, y no importa nada hasta que estén corregidos.",
             "9. Lo importado queda como borrador: podés revisarlo y completarlo en el formulario antes de la presentación final. Importar reemplaza lo que ya cargaste en las áreas incluidas en el archivo.",
@@ -164,7 +165,10 @@ public static class PlanillaExcel
             foreach (var tipo in Presentacion.Actividades)
             {
                 int inicio = fila;
-                var periodos = Enumerable.Range(1, 12).Select(m => (ciclo.Anio, m)).Concat(Enumerable.Range(1, aniosAnuales).Select(k => (ciclo.Anio + k, 0)));
+                // Años que se ofrecen: hasta el vencimiento del área, sin recortar nunca lo que ya está cargado.
+                var anuales = a.AnioHasta is { } hasta ? Math.Clamp(hasta - ciclo.Anio, 0, 60) : aniosAnuales;
+                if (cargadas is not null && cargadas.TryGetValue(a.IdBloque, out var previa)) anuales = Math.Max(anuales, previa.AnioHasta - ciclo.Anio);
+                var periodos = Enumerable.Range(1, 12).Select(m => (ciclo.Anio, m)).Concat(Enumerable.Range(1, anuales).Select(k => (ciclo.Anio + k, 0)));
                 foreach (var (anio, mes) in periodos)
                 {
                     ws.Cell(fila, ColArea).Value = a.Nombre;

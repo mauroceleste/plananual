@@ -44,6 +44,16 @@ public static class DependencyInjection
         })
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false })
         .AddTypedClient<IGdeClient>((h, sp) => new GdeClient(h, config["Gde:ApiKey"]));
+        // Vencimientos de contratos de Legajo de Áreas (API de solo lectura con clave). Sin BaseUrl y ApiKey el sistema sigue con el rango de años manual.
+        s.AddHttpClient<PlanAnual.Infrastructure.Vencimientos.IVencimientosClient, PlanAnual.Infrastructure.Vencimientos.VencimientosClient>((sp, c) =>
+        {
+            var b = (config["Vencimientos:BaseUrl"] ?? "").Trim();
+            if (b.Length > 0 && Uri.TryCreate(b.TrimEnd('/') + "/", UriKind.Absolute, out var u)) c.BaseAddress = u;
+            c.Timeout = TimeSpan.FromSeconds(20);
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false })
+        .AddTypedClient<PlanAnual.Infrastructure.Vencimientos.IVencimientosClient>((h, sp) => new PlanAnual.Infrastructure.Vencimientos.VencimientosClient(h, sp.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>(), config["Vencimientos:ApiKey"]));
+        s.AddScoped<PlanAnual.Infrastructure.Vencimientos.IVencimientosProvider, PlanAnual.Infrastructure.Vencimientos.VencimientosProvider>();
         s.AddScoped<AutenticadorUsersAccess>();
         s.AddSingleton<IConfigurationLike>(new ConfigAdapter(config));
         s.AddSingleton<IMailSender, SmtpMailSender>();

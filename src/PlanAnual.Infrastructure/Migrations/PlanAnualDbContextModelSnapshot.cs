@@ -604,6 +604,10 @@ namespace PlanAnual.Infrastructure.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("usuario_nombre");
 
+                    b.Property<DateOnly?>("VencimientoConcesion")
+                        .HasColumnType("date")
+                        .HasColumnName("vencimiento_concesion");
+
                     b.Property<int>("Version")
                         .HasColumnType("integer")
                         .HasColumnName("version");

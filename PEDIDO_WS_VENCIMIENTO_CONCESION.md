@@ -1,5 +1,7 @@
 # Pedido al servicio de Legajos de Áreas: fecha de vencimiento de la concesión por bloque
 
+> **Reemplazado (18/12/2026):** el vencimiento ahora se obtiene de la API de vencimientos de contratos de Legajo de Áreas (`/api/v1/vencimientos`), que el sistema ya consume. Este pedido a `WSLegajosCustom` queda solo como alternativa: si el servicio agregara la columna `fecha_vencimiento`, serviría para que el cruce sea exacto por bloque.
+
 **Para:** Pablo (administra `WSLegajosCustom`)
 **De:** Sistema Plan Anual de Inversiones (Subsecretaría de Hidrocarburos)
 
