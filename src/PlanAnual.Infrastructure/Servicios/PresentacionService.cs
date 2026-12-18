@@ -107,18 +107,38 @@ public sealed class PresentacionService(PlanAnualDbContext db, IMailSender mail,
     public static int AnioHastaPara(Ciclo ciclo, VencimientoArea? v) => v is null or { Vencido: true } ? ciclo.Anio + 4 : Math.Clamp(v.Fecha.Year, ciclo.Anio, ciclo.Anio + 40);
 
     /// <summary>
-    /// Completa el vencimiento de una presentación en borrador que se empezó antes de tener la API (o cuando no respondía). No cambia el rango de años que la
-    /// empresa ya eligió; solo guarda el dato para mostrarlo. Devuelve la fecha (la que ya tenía o la nueva), o null si no se pudo saber.
+    /// Pone al día una presentación en borrador que se empezó antes de tener la API de vencimientos (o cuando no respondía): guarda el vencimiento y, si nadie tocó el
+    /// rango de años (sigue el de siempre, 5 años), lo lleva hasta el año del vencimiento. Si la empresa o Administración ya eligieron un rango, no se cambia.
+    /// Solo lo hace quien puede editar el área. Devuelve la fecha del vencimiento, o null si no se pudo saber.
     /// </summary>
-    public async Task<DateOnly?> CompletarVencimientoAsync(Presentacion p)
+    public async Task<DateOnly?> CompletarVencimientoAsync(Presentacion p, UsuarioSesion u)
     {
-        if (p.VencimientoConcesion is { } ya) return ya;
-        if (vencimientos is null || p.Estado != EstadoPresentacion.Borrador) return null;
-        var venc = await vencimientos.DeAsync(new BloqueInfo(p.IdBloque, p.NombreArea, p.NombreBloque, p.Cuit, p.RazonSocial, null));
-        if (venc is null) return null;
-        await db.Presentaciones.Where(x => x.Id == p.Id && x.VencimientoConcesion == null).ExecuteUpdateAsync(x => x.SetProperty(y => y.VencimientoConcesion, venc.Fecha));
-        p.VencimientoConcesion = venc.Fecha;
-        return venc.Fecha;
+        if (vencimientos is null || p.Estado != EstadoPresentacion.Borrador || !u.PuedeEditar(p.Cuit)) return p.VencimientoConcesion;
+        var e = await db.Presentaciones.Include(x => x.Ciclo).FirstOrDefaultAsync(x => x.Id == p.Id);
+        if (e is null) return p.VencimientoConcesion;
+
+        if (e.VencimientoConcesion is null)
+        {
+            var venc = await vencimientos.DeAsync(new BloqueInfo(e.IdBloque, e.NombreArea, e.NombreBloque, e.Cuit, e.RazonSocial, null));
+            if (venc is null) return null;
+            e.VencimientoConcesion = venc.Fecha;
+            Registrar(e, u, "Vencimiento de la concesión", null, venc.Fecha.ToString("dd/MM/yyyy") + (venc.Vencido ? " (contrato vencido)" : "") + (venc.Aproximado ? " (aproximado)" : ""));
+        }
+
+        var anioCiclo = e.Ciclo?.Anio ?? e.AnioDesde;
+        if (e.VencimientoConcesion is { } fin && fin >= DateOnly.FromDateTime(DateTime.Today))   // con el contrato vencido no se recorta ni se estira nada
+        {
+            var objetivo = AnioHastaPara(new Ciclo { Anio = anioCiclo }, new VencimientoArea(fin, false, false, null));
+            var elegido = await db.HistorialAreas.AnyAsync(h => h.CicloId == e.CicloId && h.Cuit == e.Cuit && h.IdBloque == e.IdBloque && h.Campo == "Años de la planilla");
+            if (!elegido && e.AnioHasta == anioCiclo + 4 && objetivo > e.AnioHasta)
+            {
+                Registrar(e, u, "Años de la planilla", $"{e.AnioDesde}–{e.AnioHasta}", $"{e.AnioDesde}–{objetivo} (según el vencimiento de la concesión)");
+                e.AnioHasta = objetivo;
+            }
+        }
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync();
+        p.VencimientoConcesion = e.VencimientoConcesion; p.AnioHasta = e.AnioHasta;
+        return e.VencimientoConcesion;
     }
 
     /// <summary>Número de expediente de GDE de un área. Solo Administración; vale en cualquier estado (no es parte del plan) y vacío lo borra.</summary>

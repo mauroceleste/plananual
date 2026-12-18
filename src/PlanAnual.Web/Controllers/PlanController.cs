@@ -211,7 +211,7 @@ public class PlanController(PresentacionService svc, ILegajosClient legajos, Pla
         var u = User.ToSesion();
         Presentacion p;
         try { p = await svc.ObtenerAsync(id, u); } catch (OperacionInvalida) { return NotFound(); } catch (UnauthorizedAccessException) { return Forbid(); }
-        await svc.CompletarVencimientoAsync(p);   // áreas empezadas antes de tener la API de vencimientos
+        await svc.CompletarVencimientoAsync(p, u);   // áreas empezadas antes de tener la API de vencimientos: reciben la fecha y, si el rango no se tocó, llega hasta ahí
 
         // Un área puede tener plan Convencional y No Convencional: se trabaja de a uno (?plan=1 o 2); por defecto, el principal.
         var tipoActual = plan is { } pl && Enum.IsDefined(typeof(TipoPlan), pl) ? (TipoPlan)pl : p.TipoPlan;

@@ -199,16 +199,43 @@ public sealed class VencimientosServicioTests : IDisposable
         Assert.Equal(esperado, PresentacionService.AnioHastaPara(new Ciclo { Anio = 2027 }, Vence(anioVence, vencido)));
 
     [Fact]
-    public async Task Un_borrador_empezado_sin_la_api_recibe_el_vencimiento_despues_sin_tocar_el_rango_elegido()
+    public async Task Un_borrador_empezado_sin_la_api_recibe_el_vencimiento_y_su_rango_sin_tocar_llega_hasta_ahi()
+    {
+        var p = await Servicio(null).IniciarAsync(Ana, Alfa, TipoPlan.Convencional);   // sin API: 2027 a 2031
+        Assert.Equal(2031, p.AnioHasta);
+        var fecha = await Servicio(_ => Vence(2040)).CompletarVencimientoAsync(p, Ana);
+        Assert.Equal(new DateOnly(2040, 5, 10), fecha);
+        var guardada = await db.Presentaciones.AsNoTracking().FirstAsync(x => x.Id == p.Id);
+        Assert.Equal(new DateOnly(2040, 5, 10), guardada.VencimientoConcesion); Assert.Equal(2040, guardada.AnioHasta); Assert.Equal(2040, p.AnioHasta);
+        Assert.Contains(db.HistorialAreas, h => h.Campo == "Años de la planilla" && h.Anterior == "2027–2031" && h.Nuevo!.StartsWith("2027–2040"));
+        // una segunda vez no cambia nada más
+        var antes = db.HistorialAreas.Count();
+        await Servicio(_ => Vence(2099)).CompletarVencimientoAsync(guardada, Ana);
+        Assert.Equal(antes, db.HistorialAreas.Count()); Assert.Equal(2040, (await db.Presentaciones.AsNoTracking().FirstAsync(x => x.Id == p.Id)).AnioHasta);
+    }
+
+    [Fact]
+    public async Task Si_el_rango_lo_eligio_alguien_el_vencimiento_se_guarda_pero_no_lo_cambia()
     {
         var p = await Servicio(null).IniciarAsync(Ana, Alfa, TipoPlan.Convencional);
         await Servicio(null).CambiarRangoAsync(p.Id, Ana, 2027, 2035);
-        var fecha = await Servicio(_ => Vence(2040)).CompletarVencimientoAsync(p);
-        Assert.Equal(new DateOnly(2040, 5, 10), fecha);
+        await Servicio(_ => Vence(2040)).CompletarVencimientoAsync(p, Ana);
         var guardada = await db.Presentaciones.AsNoTracking().FirstAsync(x => x.Id == p.Id);
         Assert.Equal(new DateOnly(2040, 5, 10), guardada.VencimientoConcesion); Assert.Equal(2035, guardada.AnioHasta);
-        // si ya la tenía, no vuelve a preguntar
-        Assert.Equal(new DateOnly(2040, 5, 10), await Servicio(_ => Vence(2099)).CompletarVencimientoAsync(guardada));
+    }
+
+    [Fact]
+    public async Task Con_el_contrato_vencido_o_sin_permiso_no_se_toca_el_rango()
+    {
+        var p = await Servicio(null).IniciarAsync(Ana, Alfa, TipoPlan.Convencional);
+        await Servicio(_ => Vence(2024, vencido: true)).CompletarVencimientoAsync(p, Ana);   // vencido: queda el rango de siempre
+        Assert.Equal(2031, (await db.Presentaciones.AsNoTracking().FirstAsync(x => x.Id == p.Id)).AnioHasta);
+
+        var q = await Servicio(null).IniciarAsync(Ana, Beta, TipoPlan.Convencional);
+        var otra = new UsuarioSesion(9, "Otra empresa", "o@o.com", ["222"], Rol.Empresa);
+        await Servicio(_ => Vence(2040)).CompletarVencimientoAsync(q, otra);                    // sin permiso sobre el área: no modifica nada
+        var intacta = await db.Presentaciones.AsNoTracking().FirstAsync(x => x.Id == q.Id);
+        Assert.Null(intacta.VencimientoConcesion); Assert.Equal(2031, intacta.AnioHasta);
     }
 
     [Fact]
